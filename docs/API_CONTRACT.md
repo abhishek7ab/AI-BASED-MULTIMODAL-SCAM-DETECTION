@@ -206,71 +206,22 @@ a fresh deploy), but treat per-modality failures as normal data, not exceptions.
 
 ---
 
-## 7. Ready-to-use FastAPI route example
+## 7. REST API integration
 
-```python
-import os
-import shutil
-from typing import Optional
-from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import JSONResponse
+Use the existing FastAPI server rather than implementing a second upload handler:
 
-from fusion import analyze_multimodal
-
-app = FastAPI(title="Multimodal Scam & Deepfake Detection API")
-
-UPLOAD_DIR = "temp_uploads"
-os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-
-@app.post("/api/scan")
-async def scan_multimodal_threat(
-    url: Optional[str] = Form(None),
-    text: Optional[str] = Form(None),
-    audio_file: Optional[UploadFile] = File(None),
-    screenshot_file: Optional[UploadFile] = File(None),
-    offline_mode: bool = Form(False),
-):
-    audio_path = None
-    screenshot_path = None
-
-    try:
-        if audio_file:
-            audio_path = os.path.join(UPLOAD_DIR, audio_file.filename)
-            with open(audio_path, "wb") as f:
-                shutil.copyfileobj(audio_file.file, f)
-
-        if screenshot_file:
-            screenshot_path = os.path.join(UPLOAD_DIR, screenshot_file.filename)
-            with open(screenshot_path, "wb") as f:
-                shutil.copyfileobj(screenshot_file.file, f)
-
-        analysis = analyze_multimodal(
-            audio_path=audio_path,
-            url=url if url and url.strip() else None,
-            text=text if text and text.strip() else None,
-            screenshot_path=screenshot_path,
-            include_domain_intelligence=not offline_mode,
-        )
-
-        return JSONResponse(content=analysis.to_dict())
-
-    finally:
-        if audio_path and os.path.exists(audio_path):
-            os.remove(audio_path)
-        if screenshot_path and os.path.exists(screenshot_path):
-            os.remove(screenshot_path)
+```bash
+python -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-Deployment notes:
+- `GET /api/health` returns service status (not proof that all models load).
+- `POST /api/analyze/json` accepts JSON with `text`, `url`, `include_domain_intelligence` and `explainer_provider`.
+- `POST /api/analyze` accepts multipart forms with the same parameters plus `audio` and `screenshot`.
+- Requests missing all modalities and empty named uploads return HTTP 400. Audio over 20 MiB or screenshots over 10 MiB return HTTP 413. Unexpected inference errors return a generic HTTP 500 response.
+- Temporary files use server-generated names in a per-request directory and are cleaned up on success and failure. The limits apply to application-level file copies; configure request-body limits separately before multipart parsing.
+- Use `explainer_provider=deterministic` and `include_domain_intelligence=false` for local synthetic tests. Run `python scripts/verify_installation.py` to verify model artifacts separately.
 
-- The backend process needs this repository's root on its Python path (e.g. run uvicorn from
-  the repo root, or install the repo as a package). Model artifacts must be present at their
-  documented locations — run `python scripts/verify_installation.py` after deploying.
-- First audio analysis loads TensorFlow + both Keras models (~10–20 s); models stay cached
-  in-process afterwards. Warm up at startup if your first request must be fast.
-- `include_domain_intelligence=True` makes outbound DNS/WHOIS/TLS queries per request; use
-  `offline_mode` where that is undesirable.
+See [SECURITY.md](../SECURITY.md) for privacy and deployment considerations.
 
 ---
 

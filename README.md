@@ -1,7 +1,11 @@
 # Multimodal Scam Detection System
 
-An AI-powered security system that detects scams across **phone calls, web links, text messages, and screenshots**. 
+An experimental AI-powered security system that assesses scam indicators across **phone calls, web links, text messages, and screenshots**.
 
+> **Project provenance:** This collaborative academic project is a fork of [the upstream repository](https://github.com/GaneshDeshmukh05/AI-BASED-MULTIMODAL-SCAM-DETECTION). Credit remains with the original team. See [contribution guidelines](CONTRIBUTING.md) and [security and privacy guidance](SECURITY.md). There is no repository LICENSE file; the frontend package metadata mentions MIT, but clarify licensing with the team before reuse or redistribution.
+>
+> **Safety:** A low-risk or SAFE result is not proof of legitimacy. Do not upload real personal messages, recordings, credentials or screenshots without permission. Use synthetic examples when testing.
+>
 > 💡 **New to this project or preparing for viva?** Check out [docs/SIMPLE_EXPLANATION.md](docs/SIMPLE_EXPLANATION.md) for a plain-English explanation of how everything works without any confusing jargon! 
 
 Instead of checking only one type of input, the system checks all available channels together. It combines findings from multiple machine learning models and gives a single, clear verdict with plain-English explanations.
@@ -59,7 +63,7 @@ Final Result (JSON / CLI output)
 Key rules used by the fusion engine:
 1. **Safety First (Defense-in-Depth)**: If any detector finds a confirmed, high-risk threat (score >= 0.70), the overall result is flagged as high risk. A safe link cannot cancel out a dangerous scam call.
 2. **Conflict Warning**: If one detector says "Scam" and another says "Safe", the system alerts the user that findings conflict.
-3. **Evidence-Based Explanations**: The explanation only mentions facts that the detectors actually found. It will never invent reasons.
+3. **Evidence-Based Explanations**: The explanation only mentions facts that the detectors actually found. The deterministic explanation is based on detector evidence; optional LLM output must still be reviewed.
 
 ---
 
@@ -71,7 +75,7 @@ Key rules used by the fusion engine:
 * **Domain OSINT**: dnspython, python-whois, tldextract
 * **Text & Screenshot**: Scikit-learn (TF-IDF + Naive Bayes), Pillow, Windows Native OCR
 * **API & Schemas**: Pydantic v2, FastAPI, Uvicorn
-* **Testing**: Pytest (62 automated tests)
+* **Testing**: Pytest and isolated HTTP contract tests
 
 ---
 
@@ -163,6 +167,23 @@ For full API specifications, see [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
 ---
 
+## REST API quickstart
+
+After installing `requirements.txt`, run:
+
+```bash
+python -m uvicorn api:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/docs for interactive API documentation, or use:
+
+```bash
+curl http://127.0.0.1:8000/api/health
+curl -X POST http://127.0.0.1:8000/api/analyze/json -H "Content-Type: application/json" -d '{"text":"Synthetic example message","explainer_provider":"deterministic","include_domain_intelligence":false}'
+```
+
+The multipart endpoint accepts audio (up to 20 MiB) and screenshots (up to 10 MiB). Empty files return HTTP 400, oversized files return HTTP 413, and unexpected inference failures return a generic HTTP 500 response. These limits cover application copies, not the initial HTTP request body. The service is a research prototype; see [SECURITY.md](SECURITY.md) before deployment.
+
 ## Documentation Index
 
 | Document | Description |
@@ -182,15 +203,24 @@ For full API specifications, see [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
 ## Automated Tests
 
-We maintain **62 automated tests** across 4 suites. All tests pass:
+The original project documents **62 regression tests** across four suites. Results depend on the local environment and model artifacts; run the suites to verify the current revision:
 
 ```powershell
-pytest                                             # Runs all 62 tests
+pytest                                             # Runs the available tests
 pytest tests/test_phase1_regressions.py            # Domain lookalike and audio feature tests (7 tests)
 pytest tests/test_phase2a_reliability.py           # Fusion conflict and reliability tests (6 tests)
 pytest tests/test_phase3_text_screenshot_fixes.py   # Text and screenshot scam logic tests (30 tests)
 pytest tests/test_text_screenshot_regression.py    # Screenshot OCR and text regression tests (19 tests)
 ```
+
+For a lightweight check of the REST API without loading ML models:
+
+```bash
+python -m pip install fastapi httpx python-multipart
+python -m unittest discover -s tests -p test_api_contract.py
+```
+
+These tests use mocked inference and do not establish model accuracy.
 
 The URL module also includes its own standalone test suite: `pytest domain_intelligence`.
 
@@ -204,7 +234,7 @@ To maintain scientific integrity for our college evaluation, here is the honest 
 * **Text Model (Hybrid Rules + ML)**: Combines TF-IDF, Naive Bayes, and keyword heuristics. Validated on 5,000 held-out test messages with **98.42% accuracy**, **0.9992 precision**, and **0.9990 ROC-AUC** (see `text_model_eval_report.txt`).
 * **Screenshot Detection (OCR-Based)**: Uses Windows Native OCR to read text on the screen and searches for fake login forms and lottery/prize scams. It is not an end-to-end computer vision neural network.
 * **Audio Detection (Experimental)**: Normal phone calls and scam calls currently receive similar scores (~0.87–0.88). The anti-spoofing model also produces false alarms on phone audio. Because of this, audio deepfake scores are marked as unvalidated (`is_validated = False`) and do not drive high-confidence scam verdicts by themselves.
-* **Explanation Engine**: Uses Gemini API (`gemini-flash-lite-latest`) with multi-model failover and zero-hallucination deterministic fallback if keys are missing or offline.
+* **Explanation Engine**: Uses Gemini API (`gemini-flash-lite-latest`) with multi-model failover and deterministic fallback if keys are missing or offline.
 * **Web Dashboard & API**: Includes a Streamlit browser dashboard (`app.py`, run with `npm run dev`) and a FastAPI REST service (`api.py`, run with `npm run api`) supporting both JSON and multipart file uploads.
 
 For full details, see [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
